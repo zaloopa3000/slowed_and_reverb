@@ -112,11 +112,15 @@ final class AudioEngine {
 
     /// Loads an audio file that the app can read directly.
     func load(url: URL) async throws {
+        // Parse the file and read its tags off the main actor, in parallel. The old track
+        // keeps playing until the new one is ready.
+        async let tags = TrackMetadata.load(from: url)
+        let newFile = try await Self.openFile(url)
+
         stop()
         engine.stop()
         meter.reset()
 
-        let newFile = try AVAudioFile(forReading: url)
         let format = newFile.processingFormat
 
         file = newFile
@@ -136,7 +140,16 @@ final class AudioEngine {
 
         isLoaded = true
         errorMessage = nil
-        metadata = await TrackMetadata.load(from: url)
+        metadata = await tags
+    }
+
+    /// Opens `url` for reading in the background. Reading `length` here matters: for VBR
+    /// MP3s without a seek table it scans the whole file, which used to freeze the UI.
+    @concurrent
+    private nonisolated static func openFile(_ url: URL) async throws -> sending AVAudioFile {
+        let file = try AVAudioFile(forReading: url)
+        _ = file.length
+        return file
     }
 
     // MARK: Transport

@@ -7,6 +7,8 @@ struct SpeakerRow: View {
     let canRecord: Bool
     /// REC stays latched down while a tape is being recorded.
     var isRecording = false
+    /// EJECT stays down with a spinner instead of its glyph while a picked track loads.
+    var isLoadingTrack = false
     let onEject: () -> Void
     let onRecord: () -> Void
     /// Row height; the parent scales it with the screen height.
@@ -26,8 +28,9 @@ struct SpeakerRow: View {
             StatusLED(isOn: isPlaying)
 
             HStack(spacing: keySpacing) {
-                roundKey(glyph: "⏏", title: "Eject", height: keyHeight, action: onEject)
+                roundKey(glyph: "⏏", title: "Eject", height: keyHeight, isLatched: isLoadingTrack, isBusy: isLoadingTrack, action: onEject)
                     .disabled(isRecording)
+                    .accessibilityValue(isLoadingTrack ? "Loading" : "")
                 roundKey(glyph: "●", title: "Rec", height: keyHeight, isLatched: isRecording, glyphColor: isRecording ? RetroTheme.accentRed : nil, action: onRecord)
                     .disabled(!canRecord)
                     .accessibilityHint(isRecording ? "Cancels recording" : "Records the track with the current speed and reverb")
@@ -41,13 +44,16 @@ struct SpeakerRow: View {
         title: String,
         height: CGFloat,
         isLatched: Bool = false,
+        isBusy: Bool = false,
         glyphColor: Color? = nil,
         action: @escaping () -> Void
     ) -> some View {
         let labelPixel = PixelText.snapped(unit * 0.5, scale: displayScale)
         return Button(action: action) {
             VStack(spacing: labelPixel * 2) {
-                if let glyphColor {
+                if isBusy {
+                    PixelSpinner(pixel: labelPixel * 1.5)
+                } else if let glyphColor {
                     PixelText(glyph, pixel: labelPixel * 1.5)
                         .foregroundStyle(glyphColor)
                         .lcdGlow(glyphColor, radius: 4)
@@ -61,6 +67,40 @@ struct SpeakerRow: View {
         }
         .buttonStyle(PhysicalKeyStyle(cornerRadius: 12, thickness: 3.5, isLatched: isLatched))
         .accessibilityLabel(title)
+    }
+}
+
+/// 3×3 ring of pixels with a bright head running clockwise, sized like a glyph
+/// of the pixel font (7 pixels tall). Only animates while it's on screen.
+struct PixelSpinner: View {
+    let pixel: CGFloat
+
+    /// Ring cells clockwise from the top-left corner (column, row).
+    private static let ring = [(0, 0), (1, 0), (2, 0), (2, 1), (2, 2), (1, 2), (0, 2), (0, 1)]
+    private static let stepInterval = 0.09
+    /// Opacity of the head and its tail; the rest of the ring stays dim.
+    private static let tail: [Double] = [1, 0.6, 0.35]
+
+    var body: some View {
+        let cell = pixel * 2
+        TimelineView(.periodic(from: .now, by: Self.stepInterval)) { context in
+            let head = Int(context.date.timeIntervalSinceReferenceDate / Self.stepInterval) % Self.ring.count
+            ZStack(alignment: .topLeading) {
+                ForEach(Self.ring.indices, id: \.self) { index in
+                    let (column, row) = Self.ring[index]
+                    // Distance behind the head: 0 = head, then a fading two-pixel tail.
+                    let behind = (head - index + Self.ring.count) % Self.ring.count
+                    Rectangle()
+                        .frame(width: cell, height: cell)
+                        .opacity(behind < Self.tail.count ? Self.tail[behind] : 0.15)
+                        .offset(x: CGFloat(column) * cell, y: CGFloat(row) * cell)
+                }
+            }
+            .frame(width: cell * 3, height: cell * 3, alignment: .topLeading)
+        }
+        // Same height as a 7-pixel glyph so the key label doesn't shift.
+        .frame(height: pixel * 7)
+        .accessibilityHidden(true)
     }
 }
 
@@ -91,6 +131,7 @@ struct StatusLED: View {
     VStack(spacing: 24) {
         SpeakerRow(meter: LevelMeter(), isPlaying: false, canRecord: true, onEject: {}, onRecord: {}, height: 48)
         SpeakerRow(meter: LevelMeter(), isPlaying: true, canRecord: true, isRecording: true, onEject: {}, onRecord: {}, height: 48)
+        SpeakerRow(meter: LevelMeter(), isPlaying: false, canRecord: false, isLoadingTrack: true, onEject: {}, onRecord: {}, height: 48)
     }
     .playerPreview()
 }

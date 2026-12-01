@@ -15,7 +15,28 @@ nonisolated enum AudioExporter {
 
     /// Extra time rendered after the track ends so the reverb tail can ring out.
     private static let reverbTail: TimeInterval = 2.5
-    private static let maxFramesPerRender: AVAudioFrameCount = 4096
+    /// Bigger chunks mean fewer render/encode round trips (~0.37 s at 44.1 kHz).
+    private static let maxFramesPerRender: AVAudioFrameCount = 16_384
+    /// 128 kbps AAC: about half the size of 256 kbps, still transparent for this kind of music.
+    static let bitRate = 128_000
+    /// Hi-res sources (88.2/96 kHz) are rendered at 44.1 kHz: half the reverb and encoder work.
+    static let maxSampleRate: Double = 44_100
+
+    /// Sample rate the chain renders and encodes at for a source of `sourceRate`.
+    static func renderSampleRate(for sourceRate: Double) -> Double {
+        min(sourceRate, maxSampleRate)
+    }
+
+    /// AAC writer settings. Medium encoder quality is noticeably faster with no audible loss at 128 kbps.
+    static func encoderSettings(sampleRate: Double) -> [String: Any] {
+        [
+            AVFormatIDKey: kAudioFormatMPEG4AAC,
+            AVSampleRateKey: sampleRate,
+            AVNumberOfChannelsKey: 2,
+            AVEncoderBitRateKey: bitRate,
+            AVEncoderAudioQualityKey: AVAudioQuality.medium.rawValue
+        ]
+    }
 
     /// Renders `source` with `settings`, reporting progress 0…1, and returns the new file's URL
     /// (`destination`, or a titled file in the "Exports" folder).
@@ -29,7 +50,8 @@ nonisolated enum AudioExporter {
         progress: @escaping @Sendable (Double) -> Void
     ) async throws -> URL {
         let input = try AVAudioFile(forReading: source)
-        let sampleRate = input.processingFormat.sampleRate
+        // The player→mixer connection resamples the source down when needed.
+        let sampleRate = renderSampleRate(for: input.processingFormat.sampleRate)
         guard let stereo = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 2) else {
             throw Failure.formatUnavailable
         }
@@ -59,12 +81,7 @@ nonisolated enum AudioExporter {
         let outputURL = try destination ?? makeOutputURL(title: title, settings: settings)
         let output = try AVAudioFile(
             forWriting: outputURL,
-            settings: [
-                AVFormatIDKey: kAudioFormatMPEG4AAC,
-                AVSampleRateKey: sampleRate,
-                AVNumberOfChannelsKey: 2,
-                AVEncoderBitRateKey: 256_000
-            ],
+            settings: encoderSettings(sampleRate: sampleRate),
             commonFormat: .pcmFormatFloat32,
             interleaved: false
         )
@@ -75,7 +92,8 @@ nonisolated enum AudioExporter {
         ) else { throw Failure.formatUnavailable }
 
         // Varispeed stretches time: output length = input length / rate.
-        let totalFrames = AVAudioFramePosition(Double(input.length) / Double(settings.speed) + reverbTail * sampleRate)
+        let sourceSeconds = Double(input.length) / input.processingFormat.sampleRate
+        let totalFrames = AVAudioFramePosition((sourceSeconds / Double(settings.speed) + reverbTail) * sampleRate)
         var lastReported = -1.0
 
         do {

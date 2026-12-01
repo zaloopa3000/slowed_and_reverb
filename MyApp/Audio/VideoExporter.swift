@@ -16,6 +16,9 @@ nonisolated enum VideoExporter {
 
     /// Longer side of the video; small GIFs are scaled up so share targets don't reject them.
     static let maxSide = 720
+    /// The loop is repeated for the whole track, so this rate sets the file size:
+    /// ~1.2 Mbps keeps a 4-minute clip around 40 MB (was ~120 MB at 4 Mbps). GIFs are low-detail anyway.
+    static let videoBitRate = 1_200_000
     private static let timescale: CMTimeScale = 600
 
     // Share of the overall progress taken by each stage; rendering the audio dominates.
@@ -75,7 +78,7 @@ nonisolated enum VideoExporter {
             AVVideoWidthKey: size.width,
             AVVideoHeightKey: size.height,
             AVVideoCompressionPropertiesKey: [
-                AVVideoAverageBitRateKey: 4_000_000,
+                AVVideoAverageBitRateKey: videoBitRate,
                 AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel
             ]
         ])

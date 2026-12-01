@@ -38,6 +38,24 @@ struct AudioExporterFileNameTests {
     }
 }
 
+@Suite("AudioExporter encoding")
+struct AudioExporterEncodingTests {
+    @Test func hiResSourcesAreCappedAt44k() {
+        #expect(AudioExporter.renderSampleRate(for: 96_000) == 44_100)
+        #expect(AudioExporter.renderSampleRate(for: 48_000) == 44_100)
+        #expect(AudioExporter.renderSampleRate(for: 44_100) == 44_100)
+        #expect(AudioExporter.renderSampleRate(for: 22_050) == 22_050)
+    }
+
+    @Test func encoderUsesCompactAAC() {
+        let settings = AudioExporter.encoderSettings(sampleRate: 44_100)
+        #expect(settings[AVFormatIDKey] as? AudioFormatID == kAudioFormatMPEG4AAC)
+        #expect(settings[AVEncoderBitRateKey] as? Int == 128_000)
+        #expect(settings[AVSampleRateKey] as? Double == 44_100)
+        #expect(settings[AVNumberOfChannelsKey] as? Int == 2)
+    }
+}
+
 /// Thread-safe collector for progress callbacks coming off the main actor.
 private nonisolated final class ProgressLog: Sendable {
     private let storage = Mutex<[Double]>([])

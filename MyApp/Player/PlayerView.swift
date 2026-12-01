@@ -12,6 +12,10 @@ import UniformTypeIdentifiers
 struct PlayerView: View {
     @Bindable var engine: AudioEngine
     @State private var isImporterPresented = false
+    @State private var isImportingTrack = false
+    /// Spinner in EJECT; shown only if the import takes longer than `spinnerDelay`.
+    @State private var showsEjectSpinner = false
+    private static let spinnerDelay: Duration = .milliseconds(250)
     @State private var gifChannel = GifChannel()
     @State private var exporter = TrackExporter()
     @Environment(\.displayScale) private var displayScale
@@ -38,7 +42,7 @@ struct PlayerView: View {
         }
         .fileImporter(isPresented: $isImporterPresented, allowedContentTypes: [.audio]) { result in
             if case .success(let url) = result {
-                Task { await engine.importTrack(from: url) }
+                Task { await importTrack(from: url) }
             }
         }
         .alert("Tape Error", isPresented: errorBinding) {
@@ -62,6 +66,19 @@ struct PlayerView: View {
 
     /// REC: records a video of the current track (current speed / reverb) over the looping GIF
     /// on screen — audio only if no GIF is loaded; pressing again cancels.
+    /// Imports a track picked with EJECT; the key shows a spinner if it takes a moment.
+    private func importTrack(from url: URL) async {
+        isImportingTrack = true
+        let spinner = Task {
+            try await Task.sleep(for: Self.spinnerDelay)
+            showsEjectSpinner = true
+        }
+        await engine.importTrack(from: url)
+        spinner.cancel()
+        showsEjectSpinner = false
+        isImportingTrack = false
+    }
+
     private func toggleRecording() {
         if exporter.isRecording {
             exporter.cancel()
@@ -153,7 +170,8 @@ struct PlayerView: View {
                 isPlaying: engine.isPlaying,
                 canRecord: engine.isLoaded,
                 isRecording: exporter.isRecording,
-                onEject: { isImporterPresented = true },
+                isLoadingTrack: showsEjectSpinner,
+                onEject: { if !isImportingTrack { isImporterPresented = true } },
                 onRecord: toggleRecording,
                 height: 64 * vScale
             )
